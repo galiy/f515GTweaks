@@ -20,27 +20,46 @@
   раскладывает файлы в `/data/local/tmp/f515gtweaks/`, запускает/останавливает
   слушатель, проверяет фактическое состояние, пишет `state` с `CORE`, `PID`,
   `DEX` (sha256).
-- **Слушатель (`app/agent/GtListener.java` → `listener.dex`)** — отдельный
-  `app_process` в домене `u:r:shell:s0` (uid/gid 1000), работает с вендорным
-  `input_policy` и инжектит медиа-клавиши.
+- **Слушатель (`GtListener.java` → `listener.dex`)** — отдельный `app_process`
+  в домене `u:r:shell:s0` (uid/gid 1000), работает с вендорным `input_policy`
+  и инжектит медиа-клавиши.
+- **Слушатель обложки** — провайдер `toolbox`: Frida-агент `cover.js`
+  (`frida-inject`); провайдер `evodesk`: нативный хук `gt-coverhook*.so` через
+  `evo-inject`. При отсутствии обоих — `ERR_NO_PROVIDER`, без fallback.
+- **Телеметрия/приборка** — `GtEngine.java` → `engine.dex` (root `app_process`):
+  читает CarProperty `0x2140016c/0x21400174/0x21400143` и сам рисует
+  `EngineGaugeView` окном 352×340 в (880,70) на дисплее 1 (uid 0, package
+  android, без foreground-сервиса и уведомлений приложения).
 - **Boot/сторож** — `BootReceiver` (BOOT_COMPLETED) и `WatchdogJobService`
   (JobScheduler: периодическая проверка + отложенные ретраи) применяют
-  включённые твики и чинят расхождение статуса.
+  включённые твики в фоне (без UI) и чинят расхождение статуса.
+- **Права/уведомления** — при первом запуске helper выдаёт приложению
+  `RUN_ANY_IN_BACKGROUND allow`, `POST_NOTIFICATION ignore`, deviceidle
+  whitelist (само-выдача через root-adb).
 
 ## Безопасность и ограничения
 
-- Не используются: запись в `/system`, Frida/ptrace, `kill`/рестарт
+- Не используются: запись в `/system`, `kill`/рестарт
   `com.core.system.service`, остановка/перезапуск `adbd`, изменение
   `adb_enabled`/`sys.usb.config`.
+- Frida/ptrace не применяются к `adbd`/core-процессу; в твике обложки они
+  допускаются только к `com.seres.media.listen` через выбранного провайдера.
+  SELinux: при наличии Toolbox режим не переключается; при EvoDesk (без
+  Toolbox) допускается короткое permissive-окно с обязательным возвратом
+  Enforcing.
 - Новые твики не должны затрагивать жизненный цикл `adbd`/core-процесса; при
   сомнении — пауза и согласование с оператором (см. `AGENTS.md`).
 - Helper пишет только в `/data/local/tmp/f515gtweaks/` (root:root 755,
-  файлы 644/755), проверяет владельца каталога и helper, отклоняет symlink для
+  управляемые файлы 644/755; файлы, которые пишет процесс-агент (`cover.hb`,
+  `cover.log`, `listener.log` и т.п.), принадлежат uid/gid процесса-агента
+  (`media.listen` — его фактический uid/gid, `GtListener` — 1000:1000) с
+  режимом 644), проверяет владельца каталога и helper, отклоняет symlink для
   управляемых файлов.
 
 ## Как добавить твик
 
-Текущий код реализует один твик; каркас проектировался под несколько:
+Сейчас реализованы три твика (`wheel_media`, `cluster_cover`,
+`cluster_engine`); каркас расширяется так:
 
 1. **UI**: добавить карточку в `MainActivity` (отдельный тумблер и статус),
    желаемое состояние — отдельный ключ в `SharedPreferences`.

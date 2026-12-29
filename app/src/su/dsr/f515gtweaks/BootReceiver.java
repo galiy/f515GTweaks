@@ -10,7 +10,7 @@ public class BootReceiver extends BroadcastReceiver {
         if (intent == null || !Intent.ACTION_BOOT_COMPLETED.equals(intent.getAction())) {
             return;
         }
-        if (!TweakManager.isWheelMediaEnabled(context)) {
+        if (!TweakManager.hasEnabledTweaks(context)) {
             WatchdogJobService.cancelWatchdog(context);
             return;
         }

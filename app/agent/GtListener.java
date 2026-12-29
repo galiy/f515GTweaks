@@ -20,7 +20,7 @@ import java.util.concurrent.Executors;
  * на сцену 525 (scene_wd_hw_h5, приоритет 12 > медиасцен 11): кнопки 85/87/88
  * перехватываются у штатных медиасцен, поэтому двойного срабатывания нет.
  * На нажатие слушатель инжектит DOWN+UP медиа-клавиши в активную MediaSession
- * Android (FLAG_FROM_SYSTEM), что покрывает Яндекс.Музыку/Навигатор, BT и AA.
+ * Android (флаг 0x8000 вендорного KeycodeUtil), что покрывает Яндекс.Музыку/Навигатор, BT и AA.
  */
 public class GtListener extends Binder {
     private static final String DIR = "/data/local/tmp/f515gtweaks/";
@@ -96,6 +96,8 @@ public class GtListener extends Binder {
     private static boolean injectKey(int keyCode) {
         try {
             long now = (Long) uptimeMillisM.invoke(null);
+            // 0x8000 — вендорный флаг KeycodeUtil (не KeyEvent.FLAG_FROM_SYSTEM);
+            // помечает наши события и исключает повторный перехват политикой.
             Object down = changeFlagsM.invoke(null, keyEventCtor.newInstance(now, now, 0, keyCode, 0), 0x8000);
             Object up = changeFlagsM.invoke(null, keyEventCtor.newInstance(now, now + 1, 1, keyCode, 0), 0x8000);
             boolean okDown = (Boolean) injectM.invoke(inputManager, down, 2);
@@ -117,10 +119,13 @@ public class GtListener extends Binder {
             if ((flags & 0x8000) != 0) {
                 return;
             }
-            if (keyCode != 85 && keyCode != 87 && keyCode != 88) {
+            if (ev.getAction() != KeyEvent.ACTION_UP) {
                 return;
             }
-            if (repeat != 0) {
+            if ((flags & KeyEvent.FLAG_LONG_PRESS) != 0 || repeat != 0) {
+                return;
+            }
+            if (keyCode != 85 && keyCode != 87 && keyCode != 88) {
                 return;
             }
             synchronized (GtListener.class) {
@@ -248,17 +253,23 @@ public class GtListener extends Binder {
         try {
             if (android.os.Process.myUid() == 0) {
                 Class<?> os = Class.forName("android.system.Os");
+                try {
+                    os.getMethod("setgroups", int[].class).invoke(null, (Object) new int[0]);
+                } catch (Throwable ignored) {
+                }
                 os.getMethod("setgid", int.class).invoke(null, 1000);
                 os.getMethod("setuid", int.class).invoke(null, 1000);
             }
         } catch (Throwable t) {
             log("setuid EXC " + t);
+            return;
         }
         log("start pid=" + android.os.Process.myPid() + " uid=" + android.os.Process.myUid());
         try {
             initInput();
         } catch (Throwable t) {
             log("initInput EXC " + t);
+            return;
         }
         callbackBinder = new GtListener();
         boolean first = true;

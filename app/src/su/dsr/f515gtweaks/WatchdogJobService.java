@@ -78,7 +78,7 @@ public class WatchdogJobService extends JobService {
     }
 
     static void scheduleKick(Context context) {
-        scheduleKickDelayed(context, 1000L);
+        scheduleKickDelayed(context, 0L);
     }
 
     static void scheduleKickDelayed(Context context, long delayMs) {

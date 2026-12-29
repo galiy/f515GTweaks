@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+umask 077
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 KEYS="$ROOT/.kilo/adb"
 SIGN="$ROOT/.kilo/signing.properties"
@@ -12,15 +13,21 @@ command -v keytool >/dev/null 2>&1 || { echo "keytool not found (JDK)" >&2; exit
 mkdir -p "$KEYS"
 chmod 700 "$ROOT/.kilo" "$KEYS" 2>/dev/null || true
 
-if [ ! -f "$KEYS/adbkey" ]; then
+if [ ! -f "$KEYS/adbkey" ] || [ ! -f "$KEYS/adbkey.pub" ]; then
+    rm -f "$KEYS/adbkey" "$KEYS/adbkey.pub"
     adb keygen "$KEYS/adbkey" >/dev/null
     chmod 600 "$KEYS/adbkey"
     chmod 644 "$KEYS/adbkey.pub"
     echo "generated adb key: $KEYS/adbkey"
 fi
 
-if [ ! -f "$KS" ]; then
-    PW="$(tr -dc 'A-Za-z0-9' </dev/urandom | head -c 24)"
+if [ ! -f "$KS" ] || [ ! -f "$SIGN" ] || [ ! -f "$ROOT/.kilo/ks_pass" ] || [ ! -f "$ROOT/.kilo/key_pass" ]; then
+    if [ -f "$KS" ]; then
+        echo "incomplete signing key set: regenerating $KS" >&2
+        rm -f "$KS"
+    fi
+    PW="$( (tr -dc 'A-Za-z0-9' </dev/urandom | head -c 24) || true )"
+    if [ ${#PW} -lt 24 ]; then PW="$(head -c 64 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | cut -c1-24)"; fi
     keytool -genkeypair -keystore "$KS" -storetype PKCS12 \
         -alias f515gtweaks -keyalg RSA -keysize 2048 -validity 10000 \
         -storepass "$PW" -keypass "$PW" \

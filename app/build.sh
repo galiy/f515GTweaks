@@ -36,15 +36,18 @@ trap cleanup EXIT
 rm -rf "$BUILD"
 mkdir -p "$BUILD/classes" "$STAGE/assets"
 
-cp "$APP/assets/tweak.sh" "$STAGE/assets/"
+cp "$APP/assets/tweak.sh" "$APP/assets/cover.js" "$APP/assets/gt-coverhook64.so" "$APP/assets/gt-coverhook32.so" "$STAGE/assets/"
 cp "$KEYS/adbkey" "$KEYS/adbkey.pub" "$STAGE/assets/"
 chmod 600 "$STAGE/assets/adbkey"
-chmod 644 "$STAGE/assets/tweak.sh" "$STAGE/assets/adbkey.pub"
+chmod 644 "$STAGE/assets/tweak.sh" "$STAGE/assets/cover.js" "$STAGE/assets/gt-coverhook64.so" "$STAGE/assets/gt-coverhook32.so" "$STAGE/assets/adbkey.pub"
 
-mkdir -p "$STAGE/agent-classes"
+mkdir -p "$STAGE/agent-classes" "$STAGE/engine-classes"
 javac --release 8 -Xlint:-options -encoding UTF-8 -cp "$PLATFORM" -d "$STAGE/agent-classes" "$APP/agent/GtListener.java"
 "$BT/dx" --dex --output="$STAGE/assets/listener.dex" "$STAGE/agent-classes"
 chmod 644 "$STAGE/assets/listener.dex"
+javac --release 8 -Xlint:-options -encoding UTF-8 -cp "$PLATFORM" -d "$STAGE/engine-classes" "$APP/agent/GtEngine.java" "$APP/src/su/dsr/f515gtweaks/EngineGaugeView.java"
+"$BT/dx" --dex --output="$STAGE/assets/engine.dex" "$STAGE/engine-classes"
+chmod 644 "$STAGE/assets/engine.dex"
 
 "$BT/aapt2" compile --dir "$APP/res" -o "$STAGE/res.zip"
 
@@ -73,7 +76,7 @@ OUT="$BUILD/F515GTweaks.apk"
 "$BT/apksigner" verify "$OUT" >/dev/null
 
 LIST="$(unzip -Z1 "$OUT")"
-for entry in classes.dex resources.arsc assets/listener.dex assets/tweak.sh assets/adbkey assets/adbkey.pub AndroidManifest.xml; do
+for entry in classes.dex resources.arsc assets/listener.dex assets/engine.dex assets/tweak.sh assets/cover.js assets/gt-coverhook64.so assets/gt-coverhook32.so assets/adbkey assets/adbkey.pub AndroidManifest.xml; do
     grep -qxF "$entry" <<< "$LIST" || { echo "missing in APK: $entry" >&2; exit 1; }
 done
 if [ -n "$(find "$BUILD" \( -name adbkey -o -name adbkey.pub \) -print -quit)" ]; then

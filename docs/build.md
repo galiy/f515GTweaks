@@ -37,11 +37,21 @@
 # результат: app/build/F515GTweaks.apk
 ```
 
-Скрипт: компилирует `GtListener.java` в `assets/listener.dex`
-(`javac` + `dx`), собирает ресурсы/манифест/ассеты через `aapt2`, dex
-приложения через `javac` + `dx`, выравнивает `zipalign`, подписывает
-`apksigner`, проверяет обязательные записи APK и отсутствие ключей в
-`app/build/`.
+Скрипт: компилирует `GtListener.java` в `assets/listener.dex`, `GtEngine.java`
+в `assets/engine.dex` (`javac` + `dx`), собирает ресурсы/манифест/ассеты через
+`aapt2`, dex приложения через `javac` + `dx`, выравнивает `zipalign`,
+подписывает `apksigner`, проверяет обязательные записи APK и отсутствие ключей
+в `app/build/`.
+
+`assets/cover.js` — собранный `frida-compile` 19.1.0 + `frida-java-bridge`
+7.1.0 агент (исходник `app/agent/cover.js`), собирается без source map:
+`frida-compile -S app/agent/cover.js -o app/assets/cover.js`; `assets/gt-coverhook64.so`/`32.so` — собранные NDK
+нативные хуки для EvoDesk-варианта (исходник `app/agent/gt_coverhook.c`):
+```bash
+NDK=$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin
+$NDK/aarch64-linux-android29-clang -shared -fPIC -O2 -o app/assets/gt-coverhook64.so app/agent/gt_coverhook.c -ldl
+$NDK/armv7a-linux-androideabi29-clang -shared -fPIC -O2 -o app/assets/gt-coverhook32.so app/agent/gt_coverhook.c -ldl
+```
 
 ## Установка
 
@@ -49,6 +59,13 @@
 adb install -r app/build/F515GTweaks.apk
 ```
 
-Приложение обычное (не системное), разрешения — `INTERNET` (для локального
-сокета ADB) и `RECEIVE_BOOT_COMPLETED`. Для работы твика на ГУ `adbd` должен
-слушать `127.0.0.1:5555` от root.
+Приложение обычное (не системное), разрешения:
+- `INTERNET` — локальный сокет ADB (`127.0.0.1:5555`);
+- `RECEIVE_BOOT_COMPLETED` — автозапуск твиков после ребута.
+
+При первом запуске приложение через root-helper само выдаёт себе
+`RUN_ANY_IN_BACKGROUND allow`, `POST_NOTIFICATION ignore` (уведомления
+отключены) и добавление в `deviceidle` whitelist. Окно приборки рисует
+root-процесс `GtEngine` (uid 0, package android) — без foreground-сервиса,
+`SYSTEM_ALERT_WINDOW` и уведомлений приложения. Для работы твиков на ГУ
+`adbd` должен слушать `127.0.0.1:5555` от root.
