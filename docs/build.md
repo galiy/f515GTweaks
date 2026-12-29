@@ -15,6 +15,9 @@
 | `ANDROID_SDK_ROOT` / `ANDROID_HOME` | корень Android SDK | `/usr/lib/android-sdk` |
 | `ANDROID_JAR` | конкретный `android.jar` | последний из `$SDK/platforms/android-*` |
 | `BUILD_TOOLS` | каталог build-tools | `$SDK/build-tools/29.0.3` |
+| `ADB_KEYS_DIR` | каталог с `adbkey`/`adbkey.pub` | `$ROOT/.kilo/adb` |
+| `SIGNING_PROPERTIES` | файл с `KS=`/`ALIAS=` | `$ROOT/.kilo/signing.properties` |
+| `KS_PASS_FILE`, `KEY_PASS_FILE` | файлы паролей keystore/ключа | `$ROOT/.kilo/ks_pass`, `.kilo/key_pass` |
 
 ## Ключи и подпись
 
