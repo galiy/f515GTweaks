@@ -96,7 +96,8 @@ AGENTS.md
 ```bash
 ./tools/setup-dev-keys.sh     # один раз: .kilo/adb + signing-ключ
 ./app/build.sh                # -> app/build/F515GTweaks.apk
-adb install -r app/build/F515GTweaks.apk
+adb push app/build/F515GTweaks.apk /data/local/tmp/f515gtweaks/F515GTweaks.apk
+adb shell cmd package install-incremental -r /data/local/tmp/f515gtweaks/F515GTweaks.apk
 ```
 
 Требования и переменные окружения (`ANDROID_SDK_ROOT`/`ANDROID_HOME`,

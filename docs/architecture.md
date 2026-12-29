@@ -38,9 +38,10 @@
   whitelist (само-выдача через root-adb); `SYSTEM_ALERT_WINDOW` не выдаётся и
   не требуется (окно рисует root-процесс GtEngine).
 - **Обновление** — `UpdateManager` (GitHub latest release, SHA-256, скачивание,
-  установка через root-helper `cmd package install-incremental -r` и перезапуск,
-  очистка временных файлов) и `UpdateJobService` (JobScheduler раз в час,
-  persisted) + UI-карточка «Обновление версии»; см. `docs/updates.md`.
+  установка через root-helper `cmd package install-incremental -r` в отдельном
+  daemon-потоке, очистка временных файлов, перезапуск) и `UpdateJobService`
+  (JobScheduler раз в час, persisted, быстрый запуск после загрузки) +
+  UI-карточка «Обновление версии»; подробности — в `docs/updates.md`.
 
 ## Безопасность и ограничения
 
@@ -54,12 +55,15 @@
   Enforcing.
 - Новые твики не должны затрагивать жизненный цикл `adbd`/core-процесса; при
   сомнении — пауза и согласование с оператором (см. `AGENTS.md`).
-- Helper пишет только в `/data/local/tmp/f515gtweaks/` (root:root 755,
-  управляемые файлы 644/755; файлы, которые пишет процесс-агент (`cover.hb`,
-  `cover.log`, `listener.log` и т.п.), принадлежат uid/gid процесса-агента
-  (`media.listen` — его фактический uid/gid, `GtListener` — 1000:1000) с
-  режимом 644), проверяет владельца каталога и helper, отклоняет symlink для
-  управляемых файлов.
+- Helper пишет в `/data/local/tmp/f515gtweaks/` (root:root 755, управляемые
+  файлы 644/755; файлы, которые пишет процесс-агент (`cover.hb`, `cover.log`,
+  `listener.log` и т.п.), принадлежат uid/gid процесса-агента (`media.listen` —
+  его фактический uid/gid, `GtListener` — 1000:1000) с режимом 644),
+  проверяет владельца каталога и helper; symlink-файлы управляемых путей
+  удаляются через `rm -f`, а symlink самого каталога /data/local/tmp/f515gtweaks
+  отклоняет приложение при установке helper. Исключение для операции
+  обновления: `update_install` пишет `update.result` и `update.log` в кэш
+  приложения (каталог передаётся аргументом).
 
 ## Как добавить твик
 
@@ -68,18 +72,21 @@
 
 1. **UI**: добавить карточку в `MainActivity` (отдельный тумблер и статус),
    желаемое состояние — отдельный ключ в `SharedPreferences`.
-2. **Логика**: отдельный класс-менеджер (по образцу `TweakManager` /
-   `WheelMediaTweak`) с методами `readStatus`, `apply`, `disable` и
-   собственными именами/путями файлов, чтобы не конфликтовать с другими
-   твиками.
+2. **Логика**: статус и операции `apply`/`disable` централизованы в
+   `TweakManager` (методы чтения статуса `readStatus`/`read*Status`, а также
+   `apply*`/`disable*`; свои имена/пути файлов — чтобы не конфликтовать с
+   другими твиками); класс-менеджер твика
+   (по образцу `WheelMediaTweak`, `ClusterCoverTweak`, `EngineTweak`) пишет
+   asset-файлы и вызывает helper через `runHelper`.
 3. **Device helper**: отдельные операции в `tweak.sh` (или отдельный helper),
    внятные коды ошибок (`ERR_*`), идемпотентность, проверка фактического
    результата.
 4. **Слушатель/демон** (если нужен): отдельный DEX/процесс, запуск через
    `runcon u:r:shell:s0`, без блокирующих вызовов в callback-потоке, с
    проверкой живости и очисткой при выключении.
-5. **Автозапуск**: добавить твик в `WatchdogJobService.repairIfNeeded` и
-   `BootReceiver`.
+5. **Автозапуск**: добавить твик в `TweakManager.repairIfNeeded` и
+   `TweakManager.hasEnabledTweaks` (плюс методы чтения/применения состояния),
+   чтобы `BootReceiver` и `WatchdogJobService` подхватили его автоматически.
 6. **Документы**: отдельный файл в `docs/tweaks/<id>.md` по шаблону
    `docs/tweaks/_template.md` (требования, механика, ограничения, проверка) и
    строка в таблице твиков в корневом `README.md`.

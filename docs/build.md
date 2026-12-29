@@ -5,10 +5,10 @@
 - JDK: `javac` с поддержкой `--release 8`, `keytool`.
 - `zip` и `unzip` (используются в `build.sh`).
 - Android SDK build-tools: `aapt2`, `dx` (29.x), `zipalign`, `apksigner`.
-- Платформа Android с `android.jar`: сборка проверялась на
-  `platforms/android-23/android.jar` (используемые API ≤23; в манифесте
-  `minSdk 26`, `targetSdk 29`); можно указать более новый `android.jar` через
-  `ANDROID_JAR`.
+- Платформа Android с `android.jar` не ниже API 24 (используются методы
+  JobScheduler API 24+, например `setMinimumLatency`; в манифесте `minSdk 26`,
+  `targetSdk 29`). По умолчанию скрипт берёт последний доступный
+  `platforms/android-*`; конкретный jar можно указать через `ANDROID_JAR`.
 - `adb` (для `adb keygen` при генерации ключей).
 
 Пути задаются переменными окружения:
@@ -41,7 +41,8 @@
 ```
 
 Скрипт: компилирует `GtListener.java` в `assets/listener.dex`, `GtEngine.java`
-в `assets/engine.dex` (`javac` + `dx`), собирает ресурсы/манифест/ассеты через
+вместе с `EngineGaugeView.java` в `assets/engine.dex` (`javac` + `dx`),
+собирает ресурсы/манифест/ассеты через
 `aapt2`, dex приложения через `javac` + `dx`, выравнивает `zipalign`,
 подписывает `apksigner`, проверяет обязательные записи APK и отсутствие ключей
 в `app/build/`.
@@ -58,8 +59,12 @@ $NDK/armv7a-linux-androideabi29-clang -shared -fPIC -O2 -o app/assets/gt-coverho
 
 ## Установка
 
+На ГУ Seres F515 обычные `pm install` / `cmd package install` заблокированы
+вендорской обёрткой, поэтому APK ставится через `install-incremental`:
+
 ```bash
-adb install -r app/build/F515GTweaks.apk
+adb push app/build/F515GTweaks.apk /data/local/tmp/f515gtweaks/F515GTweaks.apk
+adb shell cmd package install-incremental -r /data/local/tmp/f515gtweaks/F515GTweaks.apk
 ```
 
 Приложение обычное (не системное), разрешения:
