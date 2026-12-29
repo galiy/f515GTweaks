@@ -429,41 +429,131 @@ final class UpdateManager {
                 if (!helper.ok) {
                     return fail(outcome, "нет helper: " + TweakManager.describeError(helper), cacheApk);
                 }
-                String cmd = "(setsid sh '" + WheelMediaTweak.HELPER + "' update_install '" + cacheApk.getAbsolutePath()
-                        + "' '" + context.getCacheDir().getAbsolutePath() + "' </dev/null >/dev/null 2>&1 &)";
-                Privilege.Result r = privilege.exec(cmd);
-                if (!r.ok) {
-                    return fail(outcome, "не удалось запустить установку: " + TweakManager.describeError(r), cacheApk);
-                }
+                String cmd = "setsid sh '" + WheelMediaTweak.HELPER + "' update_install '" + cacheApk.getAbsolutePath()
+                        + "' '" + context.getCacheDir().getAbsolutePath() + "' </dev/null >/dev/null 2>&1";
+                final Privilege lp = privilege;
+                final Privilege.Result[] execResult = new Privilege.Result[1];
+                final Throwable[] execError = new Throwable[1];
+                final boolean[] execDone = new boolean[1];
+                Thread execThread = new Thread(new Runnable() {
+                    @Override
+                    public void run() {
+                        try {
+                            execResult[0] = lp.exec(cmd);
+                        } catch (Throwable t) {
+                            execError[0] = t;
+                        } finally {
+                            synchronized (execDone) {
+                                execDone[0] = true;
+                            }
+                        }
+                    }
+                }, "gtweaks-update-exec");
+                execThread.setDaemon(true);
+                execThread.start();
                 File res = new File(context.getCacheDir(), "update.result");
                 File lf = new File(context.getCacheDir(), "update.log");
-                long deadline = System.currentTimeMillis() + 90000L;
-                while (System.currentTimeMillis() < deadline) {
-                    if (Thread.currentThread().isInterrupted()) {
-                        outcome.message = "установка продолжается в фоне";
-                        return outcome;
-                    }
+                long deadline = System.currentTimeMillis() + 180000L;
+                while (true) {
                     if (res.isFile()) {
-                        String rc = readSmall(res).trim();
-                        if ("0".equals(rc)) {
-                            outcome.message = "Установка запущена, приложение перезапускается";
+                        return finishResult(outcome, context, res, lf, cacheApk);
+                    }
+                    boolean done;
+                    synchronized (execDone) {
+                        done = execDone[0];
+                    }
+                    boolean interrupted = Thread.currentThread().isInterrupted();
+                    if (!done) {
+                        if (interrupted) {
+                            outcome.message = "установка продолжается в фоне";
                             return outcome;
                         }
-                        String log = lf.isFile() ? readSmall(lf).trim() : "";
-                        try { res.delete(); } catch (Throwable ignored) {}
-                        try { lf.delete(); } catch (Throwable ignored) {}
-                        cleanupLocked(context);
-                        return fail(outcome, "установка не удалась (rc=" + rc + ")" + (log.isEmpty() ? "" : ": " + log), null);
+                        if (System.currentTimeMillis() >= deadline) {
+                            outcome.message = "установка продолжается в фоне";
+                            return outcome;
+                        }
+                        try { Thread.sleep(200L); } catch (InterruptedException e) {
+                            Thread.currentThread().interrupt();
+                            outcome.message = "установка продолжается в фоне";
+                            return outcome;
+                        }
+                        continue;
                     }
-                    try { Thread.sleep(200L); } catch (InterruptedException e) { Thread.currentThread().interrupt(); outcome.message = "установка продолжается в фоне"; return outcome; }
+                    if (res.isFile()) {
+                        return finishResult(outcome, context, res, lf, cacheApk);
+                    }
+                    Privilege.Result r = execResult[0];
+                    Throwable err = execError[0];
+                    if (err == null && r != null && r.ok) {
+                        outcome.message = "Установка запущена, приложение перезапускается";
+                        return outcome;
+                    }
+                    if (r != null && r.rc == 99) {
+                        outcome.message = "установка уже выполняется";
+                        return outcome;
+                    }
+                    if (updateLockAlive()) {
+                        if (interrupted) {
+                            outcome.message = "установка продолжается в фоне";
+                            return outcome;
+                        }
+                        if (System.currentTimeMillis() >= deadline) {
+                            outcome.message = "установка продолжается в фоне";
+                            return outcome;
+                        }
+                        try { Thread.sleep(200L); } catch (InterruptedException e) {
+                            Thread.currentThread().interrupt();
+                            outcome.message = "установка продолжается в фоне";
+                            return outcome;
+                        }
+                        continue;
+                    }
+                    cleanupLocked(context);
+                    String detail = err != null
+                            ? (err.getMessage() == null || err.getMessage().isEmpty() ? err.getClass().getSimpleName() : err.getMessage())
+                            : TweakManager.describeError(r);
+                    return fail(outcome, "не удалось запустить установку: " + detail, cacheApk);
                 }
-                outcome.message = "установка продолжается в фоне";
-                return outcome;
             } catch (Throwable t) {
                 String m = t.getMessage();
                 return fail(outcome, m == null || m.isEmpty() ? t.getClass().getSimpleName() : m, cacheApk);
             }
         }
+    }
+
+    private static boolean updateLockAlive() {
+        try {
+            File lock = new File(DIR, "update.lock");
+            if (!lock.isDirectory()) return false;
+            String pid = readSmall(new File(lock, "pid")).trim();
+            if (pid.isEmpty()) return false;
+            for (int i = 0; i < pid.length(); i++) {
+                if (!Character.isDigit(pid.charAt(i))) return false;
+            }
+            File proc = new File("/proc/" + pid);
+            if (!proc.isDirectory()) return false;
+            String cmd = readSmall(new File(proc, "cmdline")).replace('\0', ' ');
+            return cmd.contains("tweak.sh") && cmd.contains("update_install");
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    private static Outcome finishResult(Outcome o, Context context, File res, File lf, File cacheApk) {
+        String rc = readSmall(res).trim();
+        try { res.delete(); } catch (Throwable ignored) {}
+        if ("0".equals(rc)) {
+            try { lf.delete(); } catch (Throwable ignored) {}
+            o.message = "Установка запущена, приложение перезапускается";
+            return o;
+        }
+        String log = lf.isFile() ? readSmall(lf).trim() : "";
+        try { lf.delete(); } catch (Throwable ignored) {}
+        cleanupLocked(context);
+        if ("99".equals(rc)) {
+            return fail(o, "установка уже выполняется", null);
+        }
+        return fail(o, "установка не удалась (rc=" + rc + ")" + (log.isEmpty() ? "" : ": " + log), cacheApk);
     }
 
     private static Outcome fail(Outcome o, String msg, File cacheApk) {

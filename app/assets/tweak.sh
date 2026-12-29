@@ -495,6 +495,7 @@ release_update_lock() {
 }
 
 update_install_mode() {
+    trap '' HUP
     APK="$2"
     CACHE_DIR="$3"
     [ -n "$CACHE_DIR" ] || CACHE_DIR="$DIR"
@@ -517,6 +518,7 @@ update_install_mode() {
     printf '%s\n' "$RC" > "$RESULT.tmp" 2>/dev/null
     chmod 644 "$RESULT.tmp" "$LOGF" 2>/dev/null
     mv -f "$RESULT.tmp" "$RESULT" 2>/dev/null
+    release_update_lock
     if [ "$RC" -eq 0 ]; then
         am start -n 'su.dsr.f515gtweaks/.MainActivity' >/dev/null 2>&1
     fi
