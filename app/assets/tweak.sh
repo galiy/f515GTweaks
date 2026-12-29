@@ -390,8 +390,6 @@ engine_apply_mode() {
     : > "$ENGINE_TXT" 2>/dev/null || { echo ERR_ENGINE_IO; exit 51; }
     : > "$ENGINE_ERR" 2>/dev/null
     chmod 644 "$ENGINE_TXT" "$ENGINE_ERR" 2>/dev/null
-    cmd appops set "$APP_PACKAGE" SYSTEM_ALERT_WINDOW allow >/dev/null 2>&1 || \
-        appops set "$APP_PACKAGE" SYSTEM_ALERT_WINDOW allow >/dev/null 2>&1 || true
     (setsid sh -c "echo \$\$ > '$ENGINE_PIDFILE'; export CLASSPATH='$ENGINE_DEX'; exec /system/bin/app_process /system/bin su.dsr.f515gtweaks.GtEngine '$ENGINE_TXT' 100" </dev/null >"$ENGINE_ERR" 2>&1 &)
     OK=0
     i=0
@@ -463,6 +461,92 @@ cleanup_se() {
     fi
 }
 trap cleanup_se EXIT
+
+acquire_update_lock() {
+    rm_ok=0
+    i=0
+    while [ $i -lt 4 ]; do
+        if mkdir "$DIR/update.lock" 2>/dev/null; then
+            echo $$ > "$DIR/update.lock/pid"
+            return 0
+        fi
+        lp=$(cat "$DIR/update.lock/pid" 2>/dev/null)
+        case "$lp" in
+            ''|*[!0-9]*) ;;
+            *) if [ -d "/proc/$lp" ]; then return 1; fi ;;
+        esac
+        sleep 1
+        lp=$(cat "$DIR/update.lock/pid" 2>/dev/null)
+        case "$lp" in
+            ''|*[!0-9]*) ;;
+            *) if [ -d "/proc/$lp" ]; then return 1; fi ;;
+        esac
+        mv "$DIR/update.lock" "$DIR/update.stale.$$" 2>/dev/null && rm -rf "$DIR/update.stale.$$"
+        i=$((i+1))
+    done
+    return 1
+}
+
+release_update_lock() {
+    own=$(cat "$DIR/update.lock/pid" 2>/dev/null)
+    if [ "$own" = "$$" ]; then
+        rm -rf "$DIR/update.lock"
+    fi
+}
+
+update_install_mode() {
+    APK="$2"
+    CACHE_DIR="$3"
+    [ -n "$CACHE_DIR" ] || CACHE_DIR="$DIR"
+    RESULT="$CACHE_DIR/update.result"
+    LOGF="$CACHE_DIR/update.log"
+    REMOTE="$DIR/update.apk"
+    if ! acquire_update_lock; then
+        exit 99
+    fi
+    trap 'release_update_lock' EXIT
+    rm -f "$RESULT" "$LOGF"
+    if cp -f "$APK" "$REMOTE" && chmod 644 "$REMOTE"; then
+        cmd package install-incremental -r "$REMOTE" > "$LOGF" 2>&1
+        RC=$?
+    else
+        echo "cp failed" > "$LOGF" 2>/dev/null
+        RC=1
+    fi
+    rm -f "$APK" "$REMOTE" "$REMOTE.idsig"
+    printf '%s\n' "$RC" > "$RESULT.tmp" 2>/dev/null
+    chmod 644 "$RESULT.tmp" "$LOGF" 2>/dev/null
+    mv -f "$RESULT.tmp" "$RESULT" 2>/dev/null
+    if [ "$RC" -eq 0 ]; then
+        am start -n 'su.dsr.f515gtweaks/.MainActivity' >/dev/null 2>&1
+    fi
+    exit $RC
+}
+
+lock_owner_alive() {
+    lp=$(cat "$DIR/update.lock/pid" 2>/dev/null)
+    case "$lp" in
+        ''|*[!0-9]*) return 1 ;;
+    esac
+    [ -d "/proc/$lp" ] || return 1
+    cmd=$(tr '\0' ' ' < "/proc/$lp/cmdline" 2>/dev/null)
+    case "$cmd" in
+        *"tweak.sh"*"update_install"*) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
+update_cleanup_mode() {
+    if [ -d "$DIR/update.lock" ]; then
+        if lock_owner_alive; then echo BUSY; exit 0; fi
+        sleep 1
+        if lock_owner_alive; then echo BUSY; exit 0; fi
+        mv "$DIR/update.lock" "$DIR/update.stale.$$" 2>/dev/null && rm -rf "$DIR/update.stale.$$"
+    fi
+    rm -f "$DIR/update.apk" "$DIR/update.apk.idsig" "$DIR/update.result" "$DIR/update.log"
+    echo OK
+    exit 0
+}
 
 grant_mode() {
     cmd appops set "$APP_PACKAGE" RUN_ANY_IN_BACKGROUND allow >/dev/null 2>&1 || true
@@ -586,6 +670,12 @@ cover)
     ;;
 grant)
     grant_mode
+    ;;
+update_install)
+    update_install_mode "$@"
+    ;;
+update_cleanup)
+    update_cleanup_mode
     ;;
 engine)
     case "$2" in

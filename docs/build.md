@@ -3,9 +3,12 @@
 ## Требования
 
 - JDK: `javac` с поддержкой `--release 8`, `keytool`.
+- `zip` и `unzip` (используются в `build.sh`).
 - Android SDK build-tools: `aapt2`, `dx` (29.x), `zipalign`, `apksigner`.
-- Платформа Android с `android.jar` (достаточно API 23; проверялось на
-  `platforms/android-23/android.jar`).
+- Платформа Android с `android.jar`: сборка проверялась на
+  `platforms/android-23/android.jar` (используемые API ≤23; в манифесте
+  `minSdk 26`, `targetSdk 29`); можно указать более новый `android.jar` через
+  `ANDROID_JAR`.
 - `adb` (для `adb keygen` при генерации ключей).
 
 Пути задаются переменными окружения:

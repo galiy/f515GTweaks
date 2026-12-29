@@ -35,7 +35,12 @@
   включённые твики в фоне (без UI) и чинят расхождение статуса.
 - **Права/уведомления** — при первом запуске helper выдаёт приложению
   `RUN_ANY_IN_BACKGROUND allow`, `POST_NOTIFICATION ignore`, deviceidle
-  whitelist (само-выдача через root-adb).
+  whitelist (само-выдача через root-adb); `SYSTEM_ALERT_WINDOW` не выдаётся и
+  не требуется (окно рисует root-процесс GtEngine).
+- **Обновление** — `UpdateManager` (GitHub latest release, SHA-256, скачивание,
+  установка через root-helper `cmd package install-incremental -r` и перезапуск,
+  очистка временных файлов) и `UpdateJobService` (JobScheduler раз в час,
+  persisted) + UI-карточка «Обновление версии»; см. `docs/updates.md`.
 
 ## Безопасность и ограничения
 

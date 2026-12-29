@@ -11,6 +11,8 @@ import android.os.Looper;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.ViewGroup;
+import android.widget.Button;
+import android.widget.CheckBox;
 import android.widget.CompoundButton;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -37,6 +39,13 @@ public class MainActivity extends Activity {
 
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
+    private final ExecutorService updateExecutor = Executors.newSingleThreadExecutor();
+    private TextView updateInfoView;
+    private TextView updateStatusView;
+    private Button updateButton;
+    private CheckBox autoUpdateCheck;
+    private volatile boolean updateBusy;
+    private boolean updatingUpdate;
     private final List<Card> cards = new ArrayList<Card>();
     private final Map<String, String> errors = new HashMap<String, String>();
     private volatile boolean busy;
@@ -55,6 +64,10 @@ public class MainActivity extends Activity {
         if (!this.busy) {
             startOperation(null, null);
         }
+        if (UpdateManager.isAutoUpdateEnabled(this)) {
+            UpdateJobService.scheduleAutoUpdate(this);
+        }
+        startUpdateCheck();
     }
 
     @Override
@@ -62,6 +75,7 @@ public class MainActivity extends Activity {
         super.onDestroy();
         this.mainHandler.removeCallbacksAndMessages(null);
         this.executor.shutdownNow();
+        this.updateExecutor.shutdownNow();
     }
 
     private int dp(int value) {
@@ -107,6 +121,8 @@ public class MainActivity extends Activity {
         subtitleParams.bottomMargin = dp(20);
         root.addView(subtitle, subtitleParams);
 
+        addUpdateBar(root);
+
         addCard(root, ID_WHEEL, "Кнопки руля → музыка",
                 "Кнопки руля «Предыдущий», «Стоп» и «Следующий» управляют активным медиаприложением (короткое нажатие).");
         addCard(root, ID_COVER, "Убрать обложку с приборки",
@@ -123,6 +139,153 @@ public class MainActivity extends Activity {
         root.addView(footer, footerParams);
 
         return scroll;
+    }
+
+    private void addUpdateBar(LinearLayout root) {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackgroundColor(Color.rgb(30, 33, 38));
+        card.setPadding(dp(16), dp(16), dp(16), dp(16));
+        LinearLayout.LayoutParams cardParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        cardParams.bottomMargin = dp(16);
+        root.addView(card, cardParams);
+
+        this.updateInfoView = new TextView(this);
+        this.updateInfoView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24);
+        this.updateInfoView.setTextColor(Color.rgb(235, 240, 246));
+        this.updateInfoView.setText("Обновление версии. Текущая " + UpdateManager.currentVersion(this) + ". Доступная —");
+        card.addView(this.updateInfoView);
+
+        this.updateStatusView = new TextView(this);
+        this.updateStatusView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
+        this.updateStatusView.setTextColor(Color.rgb(160, 176, 190));
+        LinearLayout.LayoutParams stParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        stParams.topMargin = dp(4);
+        card.addView(this.updateStatusView, stParams);
+
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        rowParams.topMargin = dp(10);
+        card.addView(row, rowParams);
+
+        this.updateButton = new Button(this);
+        this.updateButton.setText("Обновить");
+        this.updateButton.setAllCaps(false);
+        this.updateButton.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24);
+        this.updateButton.setTextColor(Color.rgb(245, 247, 250));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(Color.rgb(46, 125, 255));
+        bg.setCornerRadius(dp(10));
+        this.updateButton.setBackground(bg);
+        this.updateButton.setPadding(dp(14), dp(6), dp(14), dp(6));
+        LinearLayout.LayoutParams btnParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        row.addView(this.updateButton, btnParams);
+        this.updateButton.setOnClickListener(new android.view.View.OnClickListener() {
+            @Override
+            public void onClick(android.view.View v) {
+                startManualUpdate();
+            }
+        });
+
+        this.autoUpdateCheck = new CheckBox(this);
+        this.autoUpdateCheck.setText("Автообновление");
+        this.autoUpdateCheck.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24);
+        this.autoUpdateCheck.setTextColor(Color.rgb(225, 232, 240));
+        LinearLayout.LayoutParams cbParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        cbParams.leftMargin = dp(14);
+        row.addView(this.autoUpdateCheck, cbParams);
+        this.updatingUpdate = true;
+        this.autoUpdateCheck.setChecked(UpdateManager.isAutoUpdateEnabled(this));
+        this.updatingUpdate = false;
+        this.autoUpdateCheck.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+            @Override
+            public void onCheckedChanged(CompoundButton buttonView, boolean isChecked) {
+                if (MainActivity.this.updatingUpdate) return;
+                UpdateManager.setAutoUpdateEnabled(MainActivity.this, isChecked);
+                if (isChecked) {
+                    UpdateJobService.scheduleAutoUpdate(MainActivity.this);
+                } else {
+                    UpdateJobService.cancelAutoUpdate(MainActivity.this);
+                }
+                MainActivity.this.updateStatusView.setText(isChecked
+                        ? "Автообновление включено (проверка раз в час)"
+                        : "Автообновление выключено");
+            }
+        });
+    }
+
+    private void renderUpdate(UpdateManager.Info info, String message) {
+        String cur = UpdateManager.currentVersion(this);
+        String avail = (info != null && info.latestVersion != null && !info.latestVersion.isEmpty()) ? info.latestVersion : "—";
+        this.updateInfoView.setText("Обновление версии. Текущая " + cur + ". Доступная " + avail);
+        String st;
+        if (message != null) {
+            st = message;
+        } else if (info == null) {
+            st = "";
+        } else if (info.error != null) {
+            st = "Ошибка проверки: " + info.error;
+        } else if (info.latestVersion == null || info.latestVersion.isEmpty()) {
+            st = "Версия релиза не определена";
+        } else if (info.newer) {
+            st = "Доступно обновление " + info.latestVersion;
+        } else if (UpdateManager.compareVersions(info.latestVersion, cur) == 0) {
+            st = "Установлена последняя версия";
+        } else {
+            st = "Текущая версия новее релиза";
+        }
+        this.updateStatusView.setText(st);
+    }
+
+    private void startUpdateCheck() {
+        if (this.updateBusy) return;
+        this.updateBusy = true;
+        this.updateButton.setEnabled(false);
+        this.autoUpdateCheck.setEnabled(false);
+        this.updateStatusView.setText("Проверка обновлений…");
+        this.updateExecutor.execute(new Runnable() {
+            @Override
+            public void run() {
+                UpdateManager.cleanupLeftovers(MainActivity.this);
+                final UpdateManager.Info info = UpdateManager.checkCached(MainActivity.this);
+                mainHandler.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (isFinishing() || isDestroyed()) return;
+                        updateBusy = false;
+                        updateButton.setEnabled(true);
+                        autoUpdateCheck.setEnabled(true);
+                        renderUpdate(info, null);
+                    }
+                });
+            }
+        });
+    }
+
+    private void startManualUpdate() {
+        if (this.updateBusy) return;
+        this.updateBusy = true;
+        this.updateButton.setEnabled(false);
+        this.autoUpdateCheck.setEnabled(false);
+        this.updateStatusView.setText("Проверка и установка обновления…");
+        this.updateExecutor.execute(new Runnable() {
+            @Override
+            public void run() {
+                final UpdateManager.Outcome outcome = UpdateManager.runUpdate(MainActivity.this);
+                mainHandler.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (isFinishing() || isDestroyed()) return;
+                        updateBusy = false;
+                        updateButton.setEnabled(true);
+                        autoUpdateCheck.setEnabled(true);
+                        renderUpdate(outcome.info, outcome.message);
+                    }
+                });
+            }
+        });
     }
 
     private void addCard(LinearLayout root, String id, String name, String description) {

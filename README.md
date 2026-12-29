@@ -37,7 +37,11 @@ helper-операции на устройстве + (при необходимо
   проверка фактического результата и файл состояния.
 - **Автозапуск и сторож** — `BootReceiver` (BOOT_COMPLETED) и
   `WatchdogJobService` (JobScheduler) применяют включённые твики после
-  перезагрузки и чинят расхождения статуса.
+  перезагрузки (без открытия UI) и чинят расхождения статуса.
+- **Обновление** — карточка над твиками: «Обновление версии. Текущая … Доступная …»,
+  кнопка «Обновить», чекбокс «Автообновление» (проверка GitHub-релиза раз в час,
+  скачивание, тихая установка через root-helper и перезапуск). Детали —
+  [docs/updates.md](docs/updates.md).
 
 Общие принципы: `/system` не изменяется; действия, способные привести к потере
 adb или к остановке/перезапуску системных сервисов, не используются (см.
@@ -54,8 +58,9 @@ app/
   AndroidManifest.xml, res/        манифест, строки, иконка GT
   src/su/dsr/f515gtweaks/          MainActivity, TweakManager, Privilege,
                                    AdbClient, WheelMediaTweak, ClusterCoverTweak,
-                                   EngineTweak, EngineGaugeView,
-                                   BootReceiver, WatchdogJobService
+                                   EngineTweak, EngineGaugeView, UpdateManager,
+                                   UpdateJobService, BootReceiver,
+                                   WatchdogJobService
   agent/GtListener.java            DEX-слушатель твика кнопок руля
   agent/cover.js                   Frida-агент твика обложки (собирается в assets/cover.js)
   agent/gt_coverhook.c             нативный хук обложки для EvoDesk (gt-coverhook*.so)
@@ -70,6 +75,7 @@ tools/
 docs/
   architecture.md                  архитектура платформы твиков, добавление твика
   build.md                         сборка, ключи, установка
+  updates.md                       проверка/установка обновлений, автообновление
   tweaks/wheel-media.md            ТЗ и детали твика «Кнопки руля → музыка»
   tweaks/cluster-cover.md          ТЗ и детали твика «Убрать обложку с приборки»
   tweaks/cluster-engine.md         ТЗ и детали твика «Тахометр и температура двигателя»
